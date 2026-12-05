@@ -1,5 +1,6 @@
 import { relations } from 'drizzle-orm';
 import {
+  bigserial,
   boolean,
   index,
   integer,
@@ -100,6 +101,9 @@ export const timelineEvents = pgTable(
   'timeline_events',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    // Strict insertion order. Events written in one transaction share a
+    // timestamp, so ordering by occurred_at alone is not deterministic.
+    seq: bigserial('seq', { mode: 'number' }).notNull(),
     incidentId: uuid('incident_id')
       .notNull()
       .references(() => incidents.id, { onDelete: 'cascade' }),
@@ -109,7 +113,7 @@ export const timelineEvents = pgTable(
     data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('timeline_incident_time_idx').on(t.incidentId, t.occurredAt)],
+  (t) => [index('timeline_incident_seq_idx').on(t.incidentId, t.seq)],
 );
 
 export const tasks = pgTable(

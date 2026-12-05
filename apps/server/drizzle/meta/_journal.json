@@ -15,6 +15,13 @@
       "when": 1796459669220,
       "tag": "0001_timeline_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796459788632,
+      "tag": "0002_timeline_seq",
+      "breakpoints": true
     }
   ]
 }
