@@ -1,0 +1,23 @@
+{
+  "name": "incident-war-room",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Real-time collaborative incident war room with AI-drafted postmortems",
+  "workspaces": [
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspaces --if-present",
+    "dev:server": "npm run dev -w apps/server",
+    "dev:web": "npm run dev -w apps/web",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w apps/server",
+    "db:generate": "npm run db:generate -w apps/server"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
