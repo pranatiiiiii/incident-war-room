@@ -1,5 +1,5 @@
-import { createApp } from './app.js';
 import { createDb } from './db/index.js';
+import { createWarRoomServer } from './server.js';
 
 function required(name: string) {
   const value = process.env[name];
@@ -8,11 +8,11 @@ function required(name: string) {
 }
 
 const { db } = createDb(required('DATABASE_URL'));
-const app = createApp({
+const { httpServer } = createWarRoomServer({
   db,
   jwtSecret: required('JWT_SECRET'),
   webOrigin: process.env.WEB_ORIGIN,
 });
 
 const port = Number(process.env.PORT ?? 4000);
-app.listen(port, () => console.log(`API listening on http://localhost:${port}`));
+httpServer.listen(port, () => console.log(`API and realtime listening on http://localhost:${port}`));

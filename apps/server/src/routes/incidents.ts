@@ -5,6 +5,7 @@ import type { Db } from '../db/index.js';
 import { incidents, tasks, timelineEvents, users } from '../db/schema.js';
 import { loadIncidentForUser, requireMembership } from '../lib/access.js';
 import { asyncHandler, HttpError, parse } from '../lib/http.js';
+import { noopBroadcaster, type Broadcaster } from '../realtime/broadcaster.js';
 
 const severityEnum = z.enum(['sev1', 'sev2', 'sev3', 'sev4']);
 const statusEnum = z.enum(['investigating', 'identified', 'monitoring', 'resolved']);
@@ -30,7 +31,7 @@ const noteSchema = z.object({ body: z.string().trim().min(1).max(5000) });
 
 const listQuery = z.object({ status: z.enum(['open', 'resolved', 'all']).default('open') });
 
-export function incidentsRouter(db: Db) {
+export function incidentsRouter(db: Db, broadcaster: Broadcaster = noopBroadcaster) {
   const router = Router();
 
   // List incidents for a team
@@ -157,15 +158,20 @@ export function incidentsRouter(db: Db) {
             ? (current.resolvedAt ?? new Date())
             : null;
 
-      const incident = await db.transaction(async (tx) => {
+      const { incident, inserted } = await db.transaction(async (tx) => {
         const [updated] = await tx
           .update(incidents)
           .set({ ...input, resolvedAt, updatedAt: new Date() })
           .where(eq(incidents.id, current.id))
           .returning();
-        if (events.length) await tx.insert(timelineEvents).values(events);
-        return updated;
+        const inserted = events.length ? await tx.insert(timelineEvents).values(events).returning() : [];
+        return { incident: updated, inserted };
       });
+
+      // Broadcast after commit so clients never see changes that rolled back.
+      const author = { id: userId, name: req.user!.name };
+      for (const ev of inserted) broadcaster.toIncident(incident.id, 'timeline:event', { ...ev, author });
+      broadcaster.toIncident(incident.id, 'incident:updated', incident);
 
       res.json({ incident });
     }),
@@ -181,7 +187,9 @@ export function incidentsRouter(db: Db) {
         .insert(timelineEvents)
         .values({ incidentId: incident.id, authorId: req.user!.id, kind: 'note', body })
         .returning();
-      res.status(201).json({ event: { ...event, author: { id: req.user!.id, name: req.user!.name } } });
+      const payload = { ...event, author: { id: req.user!.id, name: req.user!.name } };
+      broadcaster.toIncident(incident.id, 'timeline:event', payload);
+      res.status(201).json({ event: payload });
     }),
   );
 

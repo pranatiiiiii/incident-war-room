@@ -31,6 +31,7 @@ export const eventKind = pgEnum('event_kind', [
   'note',
   'task_added',
   'task_completed',
+  'chat_pinned',
   'postmortem_generated',
 ]);
 export const postmortemStatus = pgEnum('postmortem_status', ['draft', 'published']);
@@ -130,6 +131,23 @@ export const tasks = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('tasks_incident_idx').on(t.incidentId)],
+);
+
+export const chatMessages = pgTable(
+  'chat_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    seq: bigserial('seq', { mode: 'number' }).notNull(),
+    incidentId: uuid('incident_id')
+      .notNull()
+      .references(() => incidents.id, { onDelete: 'cascade' }),
+    authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+    body: text('body').notNull(),
+    // Set when the message is promoted to the timeline
+    pinnedEventId: uuid('pinned_event_id').references(() => timelineEvents.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('chat_incident_seq_idx').on(t.incidentId, t.seq)],
 );
 
 export const postmortems = pgTable('postmortems', {

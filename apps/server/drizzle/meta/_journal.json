@@ -22,6 +22,13 @@
       "when": 1796459788632,
       "tag": "0002_timeline_seq",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796486976439,
+      "tag": "0003_chat_messages",
+      "breakpoints": true
     }
   ]
 }
