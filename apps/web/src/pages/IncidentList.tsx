@@ -8,8 +8,7 @@ import { SEVERITIES, type Incident, type Severity } from '../types';
 type Filter = 'open' | 'resolved' | 'all';
 
 export default function IncidentList() {
-  const { teams } = useAuth();
-  const team = teams[0];
+  const { currentTeam: team } = useAuth();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>('open');
   const [incidents, setIncidents] = useState<Incident[] | null>(null);

@@ -14,7 +14,7 @@ A real-time collaborative workspace for handling production incidents. When some
 - [x] Auth, teams and incidents (declare, severity, status workflow)
 - [x] Append-only incident timeline, enforced by a Postgres trigger
 - [x] Integration tests against a real database, CI on every push
-- [ ] Live timeline, chat and presence over WebSockets
+- [x] Live timeline, chat and presence over WebSockets, with pin-to-timeline
 - [ ] Conflict-free collaborative checklist and notes (Yjs CRDTs)
 - [ ] Public status page
 - [ ] AI-drafted postmortems grounded in the timeline
@@ -28,7 +28,7 @@ A real-time collaborative workspace for handling production incidents. When some
 | Frontend | React, TypeScript, Vite, React Router |
 | API | Node.js, Express, Zod |
 | Database | PostgreSQL with Drizzle ORM |
-| Realtime | Socket.io / Yjs (planned) |
+| Realtime | Socket.io (Yjs planned) |
 | Messaging | Redis pub/sub (planned) |
 | Testing | Vitest, Supertest |
 
@@ -58,6 +58,10 @@ apps/
 - **Deterministic ordering.** Events written in one transaction share a timestamp, so the timeline is ordered by a `bigserial` sequence rather than `occurred_at`. An integration test caught this.
 - **No id probing.** Requests for another team's incidents return `404`, not `403`, so ids from other teams reveal nothing.
 
+- **Realtime without trusting the client.** Sockets authenticate with the same JWT as the REST API, and joining a room runs the same membership check. Chat is only accepted from sockets that joined that room, and is rate limited per socket.
+- **Broadcast after commit.** REST handlers publish to the room only after the database transaction commits, so clients never see a change that rolled back. Handlers publish through a small `Broadcaster` interface, so the transport can be swapped for Redis pub/sub when scaling out.
+- **Reconnects catch up.** When a client reconnects it re-joins its room and refetches the incident, so updates made while it was offline aren't lost. Presence counts sockets per user, so closing one of two tabs doesn't mark you as gone.
+
 ## API
 
 | Method | Path | Description |
@@ -71,9 +75,22 @@ apps/
 | GET | `/api/incidents/:id` | Incident with timeline and tasks |
 | PATCH | `/api/incidents/:id` | Change status, severity, commander, title |
 | POST | `/api/incidents/:id/events` | Post a timeline update |
+| GET | `/api/incidents/:id/messages` | Chat history (latest 200) |
+| POST | `/api/incidents/:id/messages/:messageId/pin` | Pin a chat message to the timeline |
+
+### Realtime events (Socket.io at `/api/socket.io`)
+
+| Direction | Event | Payload |
+| --- | --- | --- |
+| client → server | `incident:join` | incident id, acks with current presence |
+| client → server | `chat:send` | `{ incidentId, body }`, acks with the saved message |
+| server → client | `timeline:event` | new timeline event |
+| server → client | `incident:updated` | incident after a change |
+| server → client | `chat:message` | new or updated chat message |
+| server → client | `presence:update` | `{ incidentId, users }` |
 
 ## Testing
 
 ```bash
-npm test      # runs API integration tests against TEST_DATABASE_URL
+npm test      # REST and realtime integration tests against TEST_DATABASE_URL
 ```

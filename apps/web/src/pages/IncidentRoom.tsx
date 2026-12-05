@@ -2,25 +2,44 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
+import { Avatar } from '../components/Avatar';
 import { duration, SeverityBadge, StatusBadge } from '../components/Badges';
-import { SEVERITIES, STATUSES, type Incident, type Member, type Severity, type Status, type TimelineEvent } from '../types';
+import ChatPanel from '../components/ChatPanel';
+import { upsertById, useIncidentRoom } from '../realtime';
+import {
+  SEVERITIES,
+  STATUSES,
+  type ChatMessage,
+  type Incident,
+  type Member,
+  type Severity,
+  type Status,
+  type TimelineEvent,
+} from '../types';
 
 export default function IncidentRoom() {
   const { id } = useParams();
-  const { teams } = useAuth();
+  const { user, setCurrentTeamId } = useAuth();
   const [incident, setIncident] = useState<Incident | null>(null);
   const [events, setEvents] = useState<TimelineEvent[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
-  const timelineEnd = useRef<HTMLDivElement>(null);
+  const [, tick] = useState(0);
+  const timelineRef = useRef<HTMLOListElement>(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await api<{ incident: Incident; events: TimelineEvent[] }>(`/incidents/${id}`);
-      setIncident(res.incident);
-      setEvents(res.events);
-      const m = await api<{ members: Member[] }>(`/teams/${res.incident.teamId}/members`);
+      const [detail, chat] = await Promise.all([
+        api<{ incident: Incident; events: TimelineEvent[] }>(`/incidents/${id}`),
+        api<{ messages: ChatMessage[] }>(`/incidents/${id}/messages`),
+      ]);
+      setIncident(detail.incident);
+      setCurrentTeamId(detail.incident.teamId);
+      setEvents(detail.events);
+      setMessages(chat.messages);
+      const m = await api<{ members: Member[] }>(`/teams/${detail.incident.teamId}/members`);
       setMembers(m.members);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load incident');
@@ -31,15 +50,30 @@ export default function IncidentRoom() {
     load();
   }, [load]);
 
+  // Keep the "open for" clock moving
   useEffect(() => {
-    timelineEnd.current?.scrollIntoView({ block: 'nearest' });
+    const t = setInterval(() => tick((n) => n + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  const room = useIncidentRoom(id, {
+    // The REST response and the broadcast both deliver our own events, so dedupe by id.
+    onEvent: (e) => setEvents((list) => upsertById(list, e)),
+    onIncident: (i) => setIncident(i),
+    onChat: (m) => setMessages((list) => upsertById(list, m)),
+    onResync: load,
+  });
+
+  useEffect(() => {
+    const el = timelineRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [events.length]);
 
   async function update(patch: Partial<{ status: Status; severity: Severity; commanderId: string | null }>) {
     setError('');
     try {
-      await api(`/incidents/${id}`, { method: 'PATCH', body: patch });
-      await load();
+      const res = await api<{ incident: Incident }>(`/incidents/${id}`, { method: 'PATCH', body: patch });
+      setIncident(res.incident);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Update failed');
     }
@@ -50,25 +84,38 @@ export default function IncidentRoom() {
     if (!note.trim()) return;
     try {
       const res = await api<{ event: TimelineEvent }>(`/incidents/${id}/events`, { method: 'POST', body: { body: note } });
-      setEvents((ev) => [...ev, res.event]);
+      setEvents((list) => upsertById(list, res.event));
       setNote('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add note');
     }
   }
 
+  async function sendChat(body: string) {
+    const message = await room.sendChat(body);
+    setMessages((list) => upsertById(list, message));
+  }
+
+  async function pin(message: ChatMessage) {
+    const res = await api<{ event: TimelineEvent; message: ChatMessage }>(
+      `/incidents/${id}/messages/${message.id}/pin`,
+      { method: 'POST' },
+    );
+    setEvents((list) => upsertById(list, res.event));
+    setMessages((list) => upsertById(list, res.message));
+  }
+
   if (error && !incident) return <p className="error">{error}</p>;
   if (!incident) return <p className="muted">Loading…</p>;
-
-  const commander = members.find((m) => m.id === incident.commanderId);
 
   return (
     <div className="room">
       <Link to="/" className="muted small back">
         ← All incidents
       </Link>
+
       <div className="room-head">
-        <div>
+        <div className="room-title">
           <div className="room-meta">
             <span className="mono muted">INC-{incident.ref}</span>
             <SeverityBadge severity={incident.severity} />
@@ -80,36 +127,24 @@ export default function IncidentRoom() {
           <h1>{incident.title}</h1>
           {incident.summary && <p className="muted">{incident.summary}</p>}
         </div>
+        <div className={`presence ${room.state === 'live' ? '' : 'stale'}`} aria-label="People in this room">
+          <span className={`conn conn-${room.state}`}>
+            <span className="conn-dot" aria-hidden="true" />
+            {room.state === 'live' ? 'Live' : room.state === 'connecting' ? 'Connecting…' : 'Reconnecting…'}
+          </span>
+          <div className="presence-stack">
+            {room.presence.map((p) => (
+              <Avatar key={p.id} name={p.name} title={p.id === user?.id ? `${p.name} (you)` : p.name} />
+            ))}
+          </div>
+          <span className="muted small">{room.presence.length} here</span>
+        </div>
       </div>
 
       {error && <p className="error">{error}</p>}
 
-      <div className="room-grid">
-        <section className="card timeline-card">
-          <h2>Timeline</h2>
-          <ol className="timeline">
-            {events.map((ev) => (
-              <li key={ev.id} className={`event event-${ev.kind}`}>
-                <time className="mono muted small">
-                  {new Date(ev.occurredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                </time>
-                <div>
-                  <div>{ev.body}</div>
-                  <div className="muted small">{ev.author?.name ?? 'System'}</div>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <div ref={timelineEnd} />
-          <form className="note-form" onSubmit={addNote}>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add an update to the timeline…" aria-label="Timeline update" />
-            <button className="btn-primary" disabled={!note.trim()}>
-              Post
-            </button>
-          </form>
-        </section>
-
-        <aside className="card controls">
+      <div className="card controls-bar">
+        <div className="control">
           <h2>Status</h2>
           <div className="status-steps">
             {STATUSES.map((s) => (
@@ -118,7 +153,8 @@ export default function IncidentRoom() {
               </button>
             ))}
           </div>
-
+        </div>
+        <div className="control">
           <h2>Severity</h2>
           <div className="sev-picker">
             {SEVERITIES.map((s) => (
@@ -127,7 +163,8 @@ export default function IncidentRoom() {
               </button>
             ))}
           </div>
-
+        </div>
+        <div className="control">
           <h2>Commander</h2>
           <select value={incident.commanderId ?? ''} onChange={(e) => update({ commanderId: e.target.value || null })} aria-label="Incident commander">
             <option value="">Unassigned</option>
@@ -137,18 +174,45 @@ export default function IncidentRoom() {
               </option>
             ))}
           </select>
-          {commander && <p className="muted small">{commander.email}</p>}
+        </div>
+      </div>
 
-          <h2>Team</h2>
-          <p className="muted small">{teams.find((t) => t.id === incident.teamId)?.name}</p>
-          <ul className="members">
-            {members.map((m) => (
-              <li key={m.id}>
-                <span className="avatar small-avatar">{m.name[0]?.toUpperCase()}</span> {m.name}
+      <div className="room-grid">
+        <section className="card timeline-card">
+          <h2>Timeline</h2>
+          <ol className="timeline" ref={timelineRef}>
+            {events.map((ev) => (
+              <li key={ev.id} className={`event event-${ev.kind}`}>
+                <time className="mono muted small">
+                  {new Date(ev.occurredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </time>
+                <div>
+                  {ev.kind === 'chat_pinned' && <div className="pinned-label small">Pinned from chat</div>}
+                  <div>{ev.body}</div>
+                  <div className="muted small">
+                    {ev.kind === 'chat_pinned' && ev.data?.originalAuthor
+                      ? `${ev.data.originalAuthor.name} · pinned by ${ev.author?.name ?? 'System'}`
+                      : (ev.author?.name ?? 'System')}
+                  </div>
+                </div>
               </li>
             ))}
-          </ul>
-        </aside>
+          </ol>
+          <form className="note-form" onSubmit={addNote}>
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add an update to the timeline…" aria-label="Timeline update" />
+            <button className="btn-primary" disabled={!note.trim()}>
+              Post
+            </button>
+          </form>
+        </section>
+
+        <ChatPanel
+          messages={messages}
+          currentUserId={user?.id}
+          disabled={room.state !== 'live'}
+          onSend={sendChat}
+          onPin={pin}
+        />
       </div>
     </div>
   );

@@ -31,7 +31,22 @@ export interface TimelineEvent {
   id: string;
   kind: string;
   body: string;
+  data?: { originalAuthor?: { id: string; name: string } | null };
   occurredAt: string;
+  author: { id: string; name: string } | null;
+}
+
+export interface PresenceUser {
+  id: string;
+  name: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  incidentId: string;
+  body: string;
+  pinnedEventId: string | null;
+  createdAt: string;
   author: { id: string; name: string } | null;
 }
 

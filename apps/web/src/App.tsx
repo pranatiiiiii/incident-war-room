@@ -6,7 +6,7 @@ import IncidentList from './pages/IncidentList';
 import IncidentRoom from './pages/IncidentRoom';
 
 function Shell({ children }: { children: ReactNode }) {
-  const { user, teams, logout } = useAuth();
+  const { user, teams, currentTeam, setCurrentTeamId, logout } = useAuth();
   return (
     <div className="shell">
       <header className="topbar">
@@ -15,7 +15,22 @@ function Shell({ children }: { children: ReactNode }) {
           War Room
         </Link>
         <div className="topbar-right">
-          <span className="muted">{teams[0]?.name}</span>
+          {teams.length > 1 ? (
+            <select
+              className="team-select"
+              value={currentTeam?.id}
+              onChange={(e) => setCurrentTeamId(e.target.value)}
+              aria-label="Current team"
+            >
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="muted">{currentTeam?.name}</span>
+          )}
           <span className="avatar" title={user?.name}>
             {user?.name.slice(0, 1).toUpperCase()}
           </span>
