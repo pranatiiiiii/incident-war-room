@@ -43,11 +43,17 @@ interface Entry {
   doc: Y.Doc;
   timer: NodeJS.Timeout | null;
   dirty: boolean;
-  /** Who last touched each task, so projected timeline events have an author. */
+  /** Who created / completed / last touched each task, so timeline events get the right author. */
+  addedBy: Map<string, string>;
+  doneBy: Map<string, string>;
   touchedBy: Map<string, string>;
+  /** When the first unsaved change arrived; caps how long saving can be deferred. */
+  dirtySince: number | null;
 }
 
 const PERSIST_DELAY_MS = 1000;
+/** Continuous typing keeps resetting the debounce, so force a save at least this often. */
+const PERSIST_MAX_WAIT_MS = 5000;
 export const MAX_UPDATE_BYTES = 256 * 1024;
 
 export class DocStore {
@@ -57,6 +63,7 @@ export class DocStore {
     private db: Db,
     private broadcaster: Broadcaster,
     private persistDelayMs = PERSIST_DELAY_MS,
+    private persistMaxWaitMs = PERSIST_MAX_WAIT_MS,
   ) {}
 
   /** Load (once) and return the live doc for an incident. */
@@ -75,7 +82,15 @@ export class DocStore {
     const [row] = await this.db.select().from(incidentDocs).where(eq(incidentDocs.incidentId, incidentId));
     if (row) Y.applyUpdate(doc, row.state);
 
-    const entry: Entry = { doc, timer: null, dirty: false, touchedBy: new Map() };
+    const entry: Entry = {
+      doc,
+      timer: null,
+      dirty: false,
+      addedBy: new Map(),
+      doneBy: new Map(),
+      touchedBy: new Map(),
+      dirtySince: null,
+    };
 
     // Track which user's update changed which task. The transaction origin is the user id.
     doc.getArray('tasks').observeDeep((events, tr) => {
@@ -87,13 +102,19 @@ export class DocStore {
         }
         if (target instanceof Y.Map) {
           const id = target.get('id');
-          if (typeof id === 'string') entry.touchedBy.set(id, tr.origin);
+          if (typeof id === 'string') {
+            entry.touchedBy.set(id, tr.origin);
+            if (ev.target === target && ev.keys.has('done') && target.get('done') === true) entry.doneBy.set(id, tr.origin);
+          }
         }
         // Newly inserted tasks show up as array changes
         if (ev.target === doc.getArray('tasks')) {
           for (const delta of ev.changes.added) {
             for (const item of delta.content.getContent()) {
-              if (item instanceof Y.Map && typeof item.get('id') === 'string') entry.touchedBy.set(item.get('id'), tr.origin);
+              if (item instanceof Y.Map && typeof item.get('id') === 'string') {
+                entry.addedBy.set(item.get('id'), tr.origin);
+                if (item.get('done') === true) entry.doneBy.set(item.get('id'), tr.origin);
+              }
             }
           }
         }
@@ -107,10 +128,13 @@ export class DocStore {
     const entry = await this.get(incidentId);
     Y.applyUpdate(entry.doc, update, userId);
     entry.dirty = true;
+    const now = Date.now();
+    entry.dirtySince ??= now;
     if (entry.timer) clearTimeout(entry.timer);
+    const delay = Math.max(0, Math.min(this.persistDelayMs, entry.dirtySince + this.persistMaxWaitMs - now));
     entry.timer = setTimeout(() => {
       this.persist(incidentId).catch((err) => console.error('persist failed', err));
-    }, this.persistDelayMs);
+    }, delay);
   }
 
   /** Write the doc to Postgres and sync the tasks projection + timeline. */
@@ -122,10 +146,15 @@ export class DocStore {
     entry.timer = null;
     if (!entry.dirty) return;
     entry.dirty = false;
+    entry.dirtySince = null;
 
     const state = Y.encodeStateAsUpdate(entry.doc);
     const next = projectTasks(entry.doc);
+    const addedBy = new Map(entry.addedBy);
+    const doneBy = new Map(entry.doneBy);
     const touchedBy = new Map(entry.touchedBy);
+    entry.addedBy.clear();
+    entry.doneBy.clear();
     entry.touchedBy.clear();
 
     const newEvents = await this.db.transaction(async (tx) => {
@@ -163,11 +192,15 @@ export class DocStore {
       const events: (typeof timelineEvents.$inferInsert)[] = [];
       for (const t of next) {
         const prev = prevById.get(t.id);
-        const authorId = touchedBy.get(t.id) ?? null;
-        if (!prev && t.title) {
-          events.push({ incidentId, authorId, kind: 'task_added', body: `Task added: ${t.title}`, data: { taskId: t.id } });
-        } else if (prev && !prev.done && t.done) {
-          events.push({ incidentId, authorId, kind: 'task_completed', body: `Task completed: ${t.title}`, data: { taskId: t.id } });
+        const fallback = touchedBy.get(t.id) ?? null;
+        if (!prev) {
+          const authorId = addedBy.get(t.id) ?? fallback;
+          events.push({ incidentId, authorId, kind: 'task_added', body: `Task added: ${t.title || 'Untitled task'}`, data: { taskId: t.id } });
+        }
+        // A task can be created and ticked off within one save window; log both.
+        if (t.done && (!prev || !prev.done)) {
+          const authorId = doneBy.get(t.id) ?? fallback;
+          events.push({ incidentId, authorId, kind: 'task_completed', body: `Task completed: ${t.title || 'Untitled task'}`, data: { taskId: t.id } });
         }
       }
       return events.length ? tx.insert(timelineEvents).values(events).returning() : [];

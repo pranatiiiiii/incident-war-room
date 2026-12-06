@@ -5,6 +5,9 @@ import { useAuth } from '../auth';
 import { Avatar } from '../components/Avatar';
 import { duration, SeverityBadge, StatusBadge } from '../components/Badges';
 import ChatPanel from '../components/ChatPanel';
+import Checklist from '../components/Checklist';
+import NotesPanel from '../components/NotesPanel';
+import { useIncidentDoc } from '../collab';
 import { upsertById, useIncidentRoom } from '../realtime';
 import {
   SEVERITIES,
@@ -63,6 +66,8 @@ export default function IncidentRoom() {
     onChat: (m) => setMessages((list) => upsertById(list, m)),
     onResync: load,
   });
+
+  const shared = useIncidentDoc(id, room.socket, room.joinCount, room.state === 'live');
 
   useEffect(() => {
     const el = timelineRef.current;
@@ -142,6 +147,13 @@ export default function IncidentRoom() {
       </div>
 
       {error && <p className="error">{error}</p>}
+      {room.state === 'reconnecting' && shared.synced && (
+        <div className="offline-banner" role="status">
+          {shared.pendingOffline
+            ? 'You are offline. Your checklist and notes edits are kept here and will merge when you reconnect.'
+            : 'You are offline. You can keep editing the checklist and notes; changes will merge when you reconnect.'}
+        </div>
+      )}
 
       <div className="card controls-bar">
         <div className="control">
@@ -213,6 +225,11 @@ export default function IncidentRoom() {
           onSend={sendChat}
           onPin={pin}
         />
+      </div>
+
+      <div className="room-grid collab-grid">
+        <Checklist doc={shared.doc} members={members} ready={shared.synced} />
+        <NotesPanel doc={shared.doc} ready={shared.synced} />
       </div>
     </div>
   );

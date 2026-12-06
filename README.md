@@ -15,7 +15,7 @@ A real-time collaborative workspace for handling production incidents. When some
 - [x] Append-only incident timeline, enforced by a Postgres trigger
 - [x] Integration tests against a real database, CI on every push
 - [x] Live timeline, chat and presence over WebSockets, with pin-to-timeline
-- [ ] Conflict-free collaborative checklist and notes (Yjs CRDTs)
+- [x] Conflict-free collaborative checklist and notes (Yjs CRDTs), editable offline
 - [ ] Public status page
 - [ ] AI-drafted postmortems grounded in the timeline
 - [ ] Horizontal scaling of WebSocket servers via Redis pub/sub
@@ -28,7 +28,7 @@ A real-time collaborative workspace for handling production incidents. When some
 | Frontend | React, TypeScript, Vite, React Router |
 | API | Node.js, Express, Zod |
 | Database | PostgreSQL with Drizzle ORM |
-| Realtime | Socket.io (Yjs planned) |
+| Realtime | Socket.io, Yjs (CRDTs) |
 | Messaging | Redis pub/sub (planned) |
 | Testing | Vitest, Supertest |
 
@@ -62,6 +62,10 @@ apps/
 - **Broadcast after commit.** REST handlers publish to the room only after the database transaction commits, so clients never see a change that rolled back. Handlers publish through a small `Broadcaster` interface, so the transport can be swapped for Redis pub/sub when scaling out.
 - **Reconnects catch up.** When a client reconnects it re-joins its room and refetches the incident, so updates made while it was offline aren't lost. Presence counts sockets per user, so closing one of two tabs doesn't mark you as gone.
 
+- **Conflict-free editing.** The checklist and notes live in a Yjs document per incident. If two people type into the same task title at the same moment, both edits are kept; nobody's change is overwritten. Sync runs over the same authenticated socket as everything else rather than a separate y-websocket server, so there's one auth and membership path.
+- **Offline edits merge back in.** The client keeps its own copy of the document. On every (re)connect it runs a state-vector handshake: the server sends what the client is missing and the client sends back what the server is missing, so edits made offline merge automatically.
+- **CRDT with an audit trail.** The document is saved to Postgres after a short debounce, with a maximum wait so continuous typing can't defer it forever, and it's flushed on shutdown. Each save projects the checklist into a normal `tasks` table and writes "task added" and "task completed" events to the timeline, credited to whoever made the change.
+
 ## API
 
 | Method | Path | Description |
@@ -88,9 +92,11 @@ apps/
 | server → client | `incident:updated` | incident after a change |
 | server → client | `chat:message` | new or updated chat message |
 | server → client | `presence:update` | `{ incidentId, users }` |
+| client → server | `doc:sync` | incident id and Yjs state vector, acks with the missing update and the server's state vector |
+| both ways | `doc:update` | binary Yjs update, relayed to the rest of the room |
 
 ## Testing
 
 ```bash
-npm test      # REST and realtime integration tests against TEST_DATABASE_URL
+npm test      # API, realtime and CRDT integration tests + frontend unit tests
 ```

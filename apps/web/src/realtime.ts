@@ -18,6 +18,9 @@ type Ack<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
 export function useIncidentRoom(incidentId: string | undefined, handlers: Handlers) {
   const [state, setState] = useState<ConnectionState>('connecting');
   const [presence, setPresence] = useState<PresenceUser[]>([]);
+  // Bumped after every successful (re)join so other hooks know to resync.
+  const [joinCount, setJoinCount] = useState(0);
+  const [socket, setSocket] = useState<Socket | null>(null);
   const socketRef = useRef<Socket | null>(null);
   // Keep the latest handlers without reconnecting when they change.
   const handlersRef = useRef(handlers);
@@ -27,6 +30,7 @@ export function useIncidentRoom(incidentId: string | undefined, handlers: Handle
     if (!incidentId) return;
     const socket = io({ path: '/api/socket.io', auth: { token: getToken() }, transports: ['websocket'] });
     socketRef.current = socket;
+    setSocket(socket);
     let hasConnected = false;
 
     socket.on('connect', async () => {
@@ -34,6 +38,7 @@ export function useIncidentRoom(incidentId: string | undefined, handlers: Handle
       if (!res.ok) return;
       setPresence(res.data.users);
       setState('live');
+      setJoinCount((n) => n + 1);
       if (hasConnected) handlersRef.current.onResync();
       hasConnected = true;
     });
@@ -51,6 +56,7 @@ export function useIncidentRoom(incidentId: string | undefined, handlers: Handle
       socket.emit('incident:leave', incidentId);
       socket.disconnect();
       socketRef.current = null;
+      setSocket(null);
     };
   }, [incidentId]);
 
@@ -62,7 +68,7 @@ export function useIncidentRoom(incidentId: string | undefined, handlers: Handle
     return res.data;
   }
 
-  return { state, presence, sendChat };
+  return { state, presence, sendChat, socket, joinCount };
 }
 
 /** Insert or replace by id, keeping list order. */

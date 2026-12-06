@@ -7,7 +7,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import * as Y from 'yjs';
 import { createDb } from './db/index.js';
 import { runMigrations } from './db/migrate.js';
-import { tasks, timelineEvents } from './db/schema.js';
+import { incidentDocs, tasks, timelineEvents } from './db/schema.js';
+import { noopBroadcaster } from './realtime/broadcaster.js';
+import { DocStore } from './realtime/docs.js';
 import { createWarRoomServer } from './server.js';
 
 const url = process.env.TEST_DATABASE_URL ?? 'postgres://warroom:warroom@localhost:5432/warroom_test';
@@ -191,6 +193,37 @@ describe('collaborative doc', () => {
     const cc = await client(a.token, incidentId);
     expect(title(cc.doc)).toBe('Roll back v2.3');
     expect(cc.doc.getText('notes').toString()).toBe('Root cause: bad config push');
+  });
+
+  it('credits creation and completion to different people within one save window', async () => {
+    const { a, b, incidentId } = await setupRoom();
+    const ca = await client(a.token, incidentId);
+    const cb = await client(b.token, incidentId);
+    addTask(ca.doc, 'Flush CDN cache');
+    await wait(10); // well inside the save debounce
+    taskMap(cb.doc).set('done', true);
+    await wait(200);
+
+    const events = await db.select().from(timelineEvents).where(eq(timelineEvents.incidentId, incidentId));
+    const byKind = Object.fromEntries(events.filter((e) => e.kind.startsWith('task_')).map((e) => [e.kind, e.authorId]));
+    expect(byKind).toEqual({ task_added: a.user.id, task_completed: b.user.id });
+  });
+
+  it('saves during continuous typing instead of waiting for a pause', async () => {
+    const { a, incidentId } = await setupRoom();
+    const store = new DocStore(db, noopBroadcaster, 100, 300);
+    const local = new Y.Doc();
+    local.on('update', (u: Uint8Array) => store.applyUpdate(incidentId, u, a.user.id));
+    const notes = local.getText('notes');
+
+    // A keystroke every 40ms keeps resetting the 100ms debounce
+    for (let i = 0; i < 12; i++) {
+      notes.insert(notes.length, 'x');
+      await wait(40);
+    }
+    const [row] = await db.select().from(incidentDocs).where(eq(incidentDocs.incidentId, incidentId));
+    expect(row).toBeDefined();
+    await store.flushAll();
   });
 
   it('rejects sync from sockets outside the room and malformed updates', async () => {
