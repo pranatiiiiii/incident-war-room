@@ -8,6 +8,7 @@ export interface ServerToClientEvents {
   'incident:updated': (incident: unknown) => void;
   'presence:update': (payload: { incidentId: string; users: PresenceUser[] }) => void;
   'chat:message': (message: unknown) => void;
+  'doc:update': (incidentId: string, update: Uint8Array) => void;
 }
 
 export interface PresenceUser {

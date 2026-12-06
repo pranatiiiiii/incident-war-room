@@ -14,6 +14,8 @@ export interface ClientToServerEvents {
   'incident:join': (incidentId: string, ack: Ack) => void;
   'incident:leave': (incidentId: string) => void;
   'chat:send': (payload: { incidentId: string; body: string }, ack: Ack) => void;
+  'doc:sync': (incidentId: string, stateVector: Uint8Array, ack: Ack) => void;
+  'doc:update': (incidentId: string, update: Uint8Array, ack?: Ack) => void;
 }
 
 interface SocketData {

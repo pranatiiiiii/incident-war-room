@@ -1,6 +1,7 @@
 import { relations } from 'drizzle-orm';
 import {
   bigserial,
+  customType,
   boolean,
   index,
   integer,
@@ -149,6 +150,24 @@ export const chatMessages = pgTable(
   },
   (t) => [index('chat_incident_seq_idx').on(t.incidentId, t.seq)],
 );
+
+const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
+  dataType: () => 'bytea',
+  toDriver: (value) => Buffer.from(value),
+  fromDriver: (value) => new Uint8Array(value),
+});
+
+/**
+ * Yjs document holding the collaborative checklist and notes. Stored as one
+ * merged update; the tasks table is a projection of it for querying.
+ */
+export const incidentDocs = pgTable('incident_docs', {
+  incidentId: uuid('incident_id')
+    .primaryKey()
+    .references(() => incidents.id, { onDelete: 'cascade' }),
+  state: bytea('state').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const postmortems = pgTable('postmortems', {
   id: uuid('id').primaryKey().defaultRandom(),
