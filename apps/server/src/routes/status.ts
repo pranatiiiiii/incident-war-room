@@ -200,8 +200,9 @@ export function publicRouter(db: Db) {
         'operational',
       );
 
-      // Short public cache: status pages get hammered during outages
-      res.set('Cache-Control', 'public, max-age=15');
+      // Status pages get hammered during outages: let a CDN/shared cache absorb it
+      // (s-maxage), but make browsers revalidate so a reload never shows stale status.
+      res.set('Cache-Control', 'public, max-age=0, s-maxage=15');
       res.json({ team: { name: team.name }, overall, active, recent, generatedAt: new Date() });
     }),
   );

@@ -103,6 +103,7 @@ label { display: block; font-size: 14px; margin-bottom: 14px; }
 .event time { padding-top: 2px; white-space: nowrap; }
 .note-form { display: flex; gap: 8px; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
 .note-form input { margin: 0; }
+.note-form button { white-space: nowrap; }
 
 .step { text-align: left; background: transparent; border: 1px solid var(--line); color: var(--muted); text-transform: capitalize; }
 .step:hover:not(:disabled) { border-color: var(--muted); color: var(--text); }
@@ -173,7 +174,81 @@ label { display: block; font-size: 14px; margin-bottom: 14px; }
 .notes-area { margin: 0; flex: 1; resize: vertical; line-height: 1.6; font-size: 14px; min-height: 160px; }
 .offline-banner { background: color-mix(in srgb, var(--sev3) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--sev3) 40%, transparent); color: var(--sev3); padding: 10px 14px; border-radius: var(--radius); margin-bottom: 14px; font-size: 14px; }
 
+/* Navigation */
+.topnav { display: flex; gap: 4px; margin-left: 28px; margin-right: auto; }
+.topnav a { color: var(--muted); font-size: 14px; padding: 6px 10px; border-radius: 6px; }
+.topnav a:hover { color: var(--text); background: var(--panel-2); }
+.topnav a.active { color: var(--text); background: var(--panel-2); }
+
+/* Status panel in the room */
+.status-card { padding: 20px; margin-top: 18px; }
+.live-tag { color: var(--ok); font-weight: 600; }
+.publish-box { max-width: 560px; }
+.publish-box p { margin-bottom: 14px; }
+.status-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; }
+.compose p { margin-bottom: 10px; }
+.compose-status { margin-bottom: 10px; }
+.compose textarea { margin-top: 0; resize: vertical; }
+.compose-actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.compose-actions .spacer { flex: 1; }
+.public-updates { list-style: none; margin: 0; padding: 0 0 0 16px; border-left: 1px solid var(--line); display: grid; gap: 14px; max-height: 260px; overflow-y: auto; align-content: start; }
+.public-updates strong { text-transform: capitalize; }
+
+/* Team page */
+.section-card { padding: 20px; margin-bottom: 18px; }
+.member-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.member-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.member-list li:last-child { border-bottom: none; }
+.member-main { flex: 1; min-width: 0; }
+.role-select { width: auto; margin: 0; padding: 6px 10px; font-size: 13px; }
+.role-tag { font-size: 12px; text-transform: capitalize; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.role-owner { color: var(--sev2); border-color: color-mix(in srgb, var(--sev2) 40%, transparent); }
+.role-admin { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.member-actions { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.add-member { flex: 1; max-width: 460px; border-top: none; padding-top: 0; margin-top: 8px; }
+.audit-filters { display: flex; gap: 10px; margin-bottom: 14px; }
+.audit-filters select, .audit-filters input { margin: 0; max-width: 240px; }
+.table-wrap { overflow-x: auto; }
+.audit-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.audit-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.audit-table td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.audit-body { overflow-wrap: anywhere; }
+.nowrap { white-space: nowrap; }
+.kind-tag { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--panel-2); color: var(--muted); white-space: nowrap; text-transform: capitalize; }
+.kind-declared { color: var(--danger); }
+.kind-status_changed, .kind-public_update, .kind-published { color: var(--accent); }
+.kind-task_completed { color: var(--ok); }
+.kind-severity_changed { color: var(--sev2); }
+.load-more { margin-top: 12px; }
+
+/* Public status page (light theme, customer-facing) */
+.status-page { min-height: 100vh; background: #f6f7f9; color: #1c2128; color-scheme: light; font-size: 15px; }
+.sp-wrap { max-width: 760px; margin: 0 auto; padding: 48px 20px 64px; }
+.sp-header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 22px; }
+.sp-header h1 { margin: 0; font-size: 28px; }
+.sp-muted { color: #67707b; }
+.sp-error { color: #c62828; }
+.status-page h2 { color: #1c2128; font-size: 13px; margin: 36px 0 12px; }
+.sp-banner { display: flex; align-items: center; gap: 12px; padding: 18px 22px; border-radius: 12px; font-size: 18px; font-weight: 600; color: #fff; }
+.sp-dot { width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+.sp-operational { background: #1f9d63; }
+.sp-degraded { background: #c99a06; }
+.sp-partial_outage { background: #e0701b; }
+.sp-major_outage { background: #d63a31; }
+.sp-incident { background: #fff; border: 1px solid #e3e6ea; border-left: 4px solid #cfd4da; border-radius: 10px; padding: 18px 20px; margin-bottom: 12px; }
+.sp-border-degraded { border-left-color: #c99a06; }
+.sp-border-partial_outage { border-left-color: #e0701b; }
+.sp-border-major_outage { border-left-color: #d63a31; }
+.sp-incident-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.sp-incident h3 { margin: 0 0 12px; font-size: 17px; }
+.sp-pill { font-size: 12px; font-weight: 600; color: #fff; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+.sp-updates { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 12px; line-height: 1.5; }
+.sp-status { text-transform: capitalize; }
+.status-page footer { margin-top: 36px; text-align: center; }
+
 @media (max-width: 900px) {
+  .status-grid { grid-template-columns: 1fr; }
+  .topnav { margin-left: 12px; }
   .room-grid, .controls-bar { grid-template-columns: 1fr; }
   .room-head { flex-direction: column; }
 }

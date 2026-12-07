@@ -25,6 +25,16 @@ export interface Incident {
   commanderId: string | null;
   startedAt: string;
   resolvedAt: string | null;
+  isPublic: boolean;
+  publicTitle: string | null;
+}
+
+export interface StatusUpdate {
+  id: string;
+  incidentId: string;
+  status: Status;
+  message: string;
+  createdAt: string;
 }
 
 export interface TimelineEvent {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { getToken } from './api';
-import type { ChatMessage, Incident, PresenceUser, TimelineEvent } from './types';
+import type { ChatMessage, Incident, PresenceUser, StatusUpdate, TimelineEvent } from './types';
 
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting';
 
@@ -9,6 +9,7 @@ interface Handlers {
   onEvent: (event: TimelineEvent) => void;
   onIncident: (incident: Incident) => void;
   onChat: (message: ChatMessage) => void;
+  onStatusUpdate?: (update: StatusUpdate) => void;
   /** Called after a reconnect so the page can refetch anything it missed. */
   onResync: () => void;
 }
@@ -51,6 +52,7 @@ export function useIncidentRoom(incidentId: string | undefined, handlers: Handle
     socket.on('timeline:event', (e: TimelineEvent) => handlersRef.current.onEvent(e));
     socket.on('incident:updated', (i: Incident) => handlersRef.current.onIncident(i));
     socket.on('chat:message', (m: ChatMessage) => handlersRef.current.onChat(m));
+    socket.on('status:update', (u: StatusUpdate) => handlersRef.current.onStatusUpdate?.(u));
 
     return () => {
       socket.emit('incident:leave', incidentId);

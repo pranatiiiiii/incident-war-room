@@ -7,6 +7,7 @@ import { duration, SeverityBadge, StatusBadge } from '../components/Badges';
 import ChatPanel from '../components/ChatPanel';
 import Checklist from '../components/Checklist';
 import NotesPanel from '../components/NotesPanel';
+import StatusPanel from '../components/StatusPanel';
 import { useIncidentDoc } from '../collab';
 import { upsertById, useIncidentRoom } from '../realtime';
 import {
@@ -17,15 +18,17 @@ import {
   type Member,
   type Severity,
   type Status,
+  type StatusUpdate,
   type TimelineEvent,
 } from '../types';
 
 export default function IncidentRoom() {
   const { id } = useParams();
-  const { user, setCurrentTeamId } = useAuth();
+  const { user, teams, setCurrentTeamId } = useAuth();
   const [incident, setIncident] = useState<Incident | null>(null);
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [statusUpdates, setStatusUpdates] = useState<StatusUpdate[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -34,10 +37,12 @@ export default function IncidentRoom() {
 
   const load = useCallback(async () => {
     try {
-      const [detail, chat] = await Promise.all([
+      const [detail, chat, status] = await Promise.all([
         api<{ incident: Incident; events: TimelineEvent[] }>(`/incidents/${id}`),
         api<{ messages: ChatMessage[] }>(`/incidents/${id}/messages`),
+        api<{ updates: StatusUpdate[] }>(`/incidents/${id}/status-updates`),
       ]);
+      setStatusUpdates(status.updates);
       setIncident(detail.incident);
       setCurrentTeamId(detail.incident.teamId);
       setEvents(detail.events);
@@ -64,6 +69,7 @@ export default function IncidentRoom() {
     onEvent: (e) => setEvents((list) => upsertById(list, e)),
     onIncident: (i) => setIncident(i),
     onChat: (m) => setMessages((list) => upsertById(list, m)),
+    onStatusUpdate: (u) => setStatusUpdates((list) => upsertById(list, u)),
     onResync: load,
   });
 
@@ -231,6 +237,14 @@ export default function IncidentRoom() {
         <Checklist doc={shared.doc} members={members} ready={shared.synced} />
         <NotesPanel doc={shared.doc} ready={shared.synced} />
       </div>
+
+      <StatusPanel
+        incident={incident}
+        teamSlug={teams.find((t) => t.id === incident.teamId)?.slug}
+        updates={statusUpdates}
+        onIncident={setIncident}
+        onUpdate={(u) => setStatusUpdates((list) => upsertById(list, u))}
+      />
     </div>
   );
 }

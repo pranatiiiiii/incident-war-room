@@ -41,7 +41,7 @@ describe('public status page', () => {
     const { slug } = await setup();
     const res = await publicPage(slug).expect(200);
     expect(res.body).toMatchObject({ team: { name: 'Acme Payments' }, overall: 'operational', active: [], recent: [] });
-    expect(res.headers['cache-control']).toBe('public, max-age=15');
+    expect(res.headers['cache-control']).toBe('public, max-age=0, s-maxage=15');
   });
 
   it('requires publishing before posting customer updates', async () => {

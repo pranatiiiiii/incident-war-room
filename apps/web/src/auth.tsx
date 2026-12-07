@@ -12,6 +12,8 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string, teamName?: string) => Promise<void>;
   logout: () => void;
+  /** Reload the user and their team memberships (e.g. after a role change). */
+  refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -81,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, teams, currentTeam, setCurrentTeamId, loading, login, register, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, teams, currentTeam, setCurrentTeamId, loading, login, register, logout, refresh: loadMe }}>{children}</AuthContext.Provider>
   );
 }
 

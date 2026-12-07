@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
-import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth';
 import AuthPage from './pages/AuthPage';
 import IncidentList from './pages/IncidentList';
 import IncidentRoom from './pages/IncidentRoom';
+import StatusPage from './pages/StatusPage';
+import TeamPage from './pages/TeamPage';
 
 function Shell({ children }: { children: ReactNode }) {
   const { user, teams, currentTeam, setCurrentTeamId, logout } = useAuth();
@@ -14,6 +16,17 @@ function Shell({ children }: { children: ReactNode }) {
           <span className="brand-dot" aria-hidden="true" />
           War Room
         </Link>
+        <nav className="topnav">
+          <NavLink to="/" end>
+            Incidents
+          </NavLink>
+          <NavLink to="/team">Team</NavLink>
+          {currentTeam && (
+            <a href={`/status/${currentTeam.slug}`} target="_blank" rel="noreferrer">
+              Status page ↗
+            </a>
+          )}
+        </nav>
         <div className="topbar-right">
           {teams.length > 1 ? (
             <select
@@ -72,6 +85,16 @@ export default function App() {
           </Protected>
         }
       />
+      <Route
+        path="/team"
+        element={
+          <Protected>
+            <TeamPage />
+          </Protected>
+        }
+      />
+      {/* Public, no login */}
+      <Route path="/status/:slug" element={<StatusPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

@@ -8,6 +8,10 @@ A real-time collaborative workspace for handling production incidents. When some
 
 ![Incident room](docs/incident-room.png)
 
+| Public status page | Team and audit log |
+| --- | --- |
+| ![Status page](docs/status-page.png) | ![Team page](docs/team-audit.png) |
+
 ## Features
 
 - [x] Monorepo scaffold (React + Node + Postgres + Redis)
@@ -16,7 +20,8 @@ A real-time collaborative workspace for handling production incidents. When some
 - [x] Integration tests against a real database, CI on every push
 - [x] Live timeline, chat and presence over WebSockets, with pin-to-timeline
 - [x] Conflict-free collaborative checklist and notes (Yjs CRDTs), editable offline
-- [ ] Public status page
+- [x] Public status page with customer-facing updates
+- [x] Team roles and a team-wide audit log with CSV export
 - [ ] AI-drafted postmortems grounded in the timeline
 - [ ] Horizontal scaling of WebSocket servers via Redis pub/sub
 - [ ] Docker deployment, load testing
@@ -66,6 +71,9 @@ apps/
 - **Offline edits merge back in.** The client keeps its own copy of the document. On every (re)connect it runs a state-vector handshake: the server sends what the client is missing and the client sends back what the server is missing, so edits made offline merge automatically.
 - **CRDT with an audit trail.** The document is saved to Postgres after a short debounce, with a maximum wait so continuous typing can't defer it forever, and it's flushed on shutdown. Each save projects the checklist into a normal `tasks` table and writes "task added" and "task completed" events to the timeline, credited to whoever made the change.
 
+- **Public status page that can't leak.** Customers only see incidents someone explicitly published, under an optional customer-facing title, with updates written for them. These are stored separately from the internal timeline. A test checks that internal titles, summaries, names, emails and ids never appear in the public response. The response is cacheable by a CDN (`s-maxage=15`) but browsers always revalidate, so a customer who reloads during an outage never sees an old "all clear".
+- **Roles with guard rails.** Admins manage members, only owners change owner roles, and a team always keeps at least one owner. The audit log is admin-only, cursor-paginated and exports CSV with protection against spreadsheet formula injection.
+
 ## API
 
 | Method | Path | Description |
@@ -81,6 +89,11 @@ apps/
 | POST | `/api/incidents/:id/events` | Post a timeline update |
 | GET | `/api/incidents/:id/messages` | Chat history (latest 200) |
 | POST | `/api/incidents/:id/messages/:messageId/pin` | Pin a chat message to the timeline |
+| POST | `/api/incidents/:id/publish` · `/unpublish` | Show or hide on the status page |
+| GET/POST | `/api/incidents/:id/status-updates` | Customer updates (posting can change status) |
+| GET | `/api/public/status/:slug` | Public status page data, no auth |
+| PATCH/DELETE | `/api/teams/:teamId/members/:userId` | Change role, remove member or leave |
+| GET | `/api/teams/:teamId/audit?kind=&incident=&before=&format=csv` | Audit log (admin) |
 
 ### Realtime events (Socket.io at `/api/socket.io`)
 
