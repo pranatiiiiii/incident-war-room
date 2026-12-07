@@ -1,4 +1,4 @@
-import { renderEvidence, type Evidence } from './evidence.js';
+import { formatDuration, renderEvidence, type Evidence } from './evidence.js';
 import { draftJsonSchema, type RawDraft } from './schema.js';
 
 /** Anything that can turn evidence into a (not yet validated) draft. */
@@ -102,7 +102,7 @@ export class TemplateModel implements DraftModel {
     const { incident, items } = evidence;
     const events = items.filter((i) => i.source === 'event');
     const end = incident.resolvedAt ?? new Date();
-    const mins = Math.max(0, Math.round((end.getTime() - incident.startedAt.getTime()) / 60000));
+    const lasted = formatDuration(incident.startedAt, end);
     const firstPublic = events.find((e) => e.kind === 'public_update');
     const resolution = [...events].reverse().find((e) => e.kind === 'status_changed' && /to (resolved|monitoring)/.test(e.text));
     const declared = events.find((e) => e.kind === 'declared');
@@ -113,7 +113,7 @@ export class TemplateModel implements DraftModel {
       summary: [
         {
           text: `${incident.severity.toUpperCase()} incident "${incident.title}" ${
-            incident.resolvedAt ? `lasted ${mins} minutes before it was resolved` : `has been open for ${mins} minutes`
+            incident.resolvedAt ? `lasted ${lasted} before it was resolved` : `has been open for ${lasted}`
           }.`,
           cites: ['I1'],
         },
@@ -122,14 +122,17 @@ export class TemplateModel implements DraftModel {
       timeline: events
         .filter((e) => KEY_EVENTS.has(e.kind ?? ''))
         .slice(0, 25)
-        .map((e) => ({ text: e.author ? `${e.text} (${e.author})` : e.text, cites: [e.id] })),
+        .map((e) => ({
+          text: e.kind === 'chat_pinned' && e.author ? `${e.author} in chat: ${e.text}` : e.author ? `${e.text} (${e.author})` : e.text,
+          cites: [e.id],
+        })),
       rootCause: [],
       resolution: resolution ? [{ text: resolution.text, cites: [resolution.id] }] : [],
       wentWell:
         declared && identified && declared.at && identified.at
           ? [
               {
-                text: `The cause was identified ${Math.round((identified.at.getTime() - declared.at.getTime()) / 60000)} minutes after the incident was declared.`,
+                text: `The cause was identified ${formatDuration(declared.at, identified.at)} after the incident was declared.`,
                 cites: [declared.id, identified.id],
               },
             ]

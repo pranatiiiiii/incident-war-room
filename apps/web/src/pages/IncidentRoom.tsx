@@ -7,6 +7,7 @@ import { duration, SeverityBadge, StatusBadge } from '../components/Badges';
 import ChatPanel from '../components/ChatPanel';
 import Checklist from '../components/Checklist';
 import NotesPanel from '../components/NotesPanel';
+import PostmortemPanel from '../components/PostmortemPanel';
 import StatusPanel from '../components/StatusPanel';
 import { useIncidentDoc } from '../collab';
 import { upsertById, useIncidentRoom } from '../realtime';
@@ -16,6 +17,7 @@ import {
   type ChatMessage,
   type Incident,
   type Member,
+  type Postmortem,
   type Severity,
   type Status,
   type StatusUpdate,
@@ -29,6 +31,7 @@ export default function IncidentRoom() {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [statusUpdates, setStatusUpdates] = useState<StatusUpdate[]>([]);
+  const [livePostmortem, setLivePostmortem] = useState<Postmortem | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -70,6 +73,7 @@ export default function IncidentRoom() {
     onIncident: (i) => setIncident(i),
     onChat: (m) => setMessages((list) => upsertById(list, m)),
     onStatusUpdate: (u) => setStatusUpdates((list) => upsertById(list, u)),
+    onPostmortem: setLivePostmortem,
     onResync: load,
   });
 
@@ -245,6 +249,8 @@ export default function IncidentRoom() {
         onIncident={setIncident}
         onUpdate={(u) => setStatusUpdates((list) => upsertById(list, u))}
       />
+
+      <PostmortemPanel incident={incident} doc={shared.doc} ready={shared.synced} members={members} live={livePostmortem} />
     </div>
   );
 }

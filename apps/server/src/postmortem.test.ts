@@ -9,6 +9,7 @@ import { ClaudeModel, SYSTEM_PROMPT, TemplateModel, type DraftModel } from './ai
 import { ground } from './ai/postmortem.js';
 import type { RawDraft } from './ai/schema.js';
 import { createDb } from './db/index.js';
+import { chatMessages } from './db/schema.js';
 import { runMigrations } from './db/migrate.js';
 import { createWarRoomServer } from './server.js';
 
@@ -164,6 +165,26 @@ describe('postmortem API', () => {
     expect(draft.rootCause).toEqual([]); // judgement left to the team
     expect(draft.actionItems).toMatchObject([{ text: 'Raise pool size to 50', owner: 'Asha' }]);
     expect(draft.timeline.map((t) => t.text)).toContain('Status changed from identified to resolved (Asha)');
+    expect(draft.summary[0].text).toBe('SEV1 incident "Checkout returning 500s" lasted less than a minute before it was resolved.');
+  });
+
+  it('credits pinned chat to the person who wrote it, not who pinned it', async () => {
+    const { id, auth } = await incidentWithHistory();
+    const bilal = await request(app).post('/api/auth/register').send({ name: 'Bilal', email: 'b@example.com', password: 'password123' });
+    const me = await request(app).get('/api/auth/me').set(auth);
+    await request(app).post(`/api/teams/${me.body.teams[0].id}/members`).set(auth).send({ email: 'b@example.com' });
+    const [msg] = await db
+      .insert(chatMessages)
+      .values({ incidentId: id, authorId: bilal.body.user.id, body: 'DB CPU at 98%' })
+      .returning();
+    await request(app).post(`/api/incidents/${id}/messages/${msg.id}/pin`).set(auth).expect(201);
+
+    const evidence = await buildEvidence(db, id, '');
+    const pinned = evidence.items.find((i) => i.kind === 'chat_pinned')!;
+    expect(pinned.author).toBe('Bilal');
+    expect(pinned.text).toBe('DB CPU at 98% (pinned by Asha)');
+    const { draft } = ground(await new TemplateModel().draft(evidence), evidence);
+    expect(draft.timeline.map((t) => t.text)).toContain('Bilal in chat: DB CPU at 98% (pinned by Asha)');
   });
 
   it('generates, writes the draft into the shared doc and logs it', async () => {

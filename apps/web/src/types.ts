@@ -69,3 +69,33 @@ export interface Member {
 
 export const STATUSES: Status[] = ['investigating', 'identified', 'monitoring', 'resolved'];
 export const SEVERITIES: Severity[] = ['sev1', 'sev2', 'sev3', 'sev4'];
+
+export interface GroundedClaim {
+  text: string;
+  cites: string[];
+  unsupported: boolean;
+  invalidCites: string[];
+}
+
+export interface PostmortemDraft {
+  title: string;
+  summary: GroundedClaim[];
+  impact: GroundedClaim[];
+  timeline: (GroundedClaim & { at: string | null })[];
+  rootCause: GroundedClaim[];
+  resolution: GroundedClaim[];
+  wentWell: GroundedClaim[];
+  wentWrong: GroundedClaim[];
+  actionItems: (GroundedClaim & { owner: string | null })[];
+  sources: Record<string, { source: string; at: string | null; author: string | null; kind?: string; text: string }>;
+}
+
+export interface Postmortem {
+  id: string;
+  incidentId: string;
+  content: string;
+  draft: PostmortemDraft | null;
+  stats: { statements: number; supported: number; invalidCitations: number } | null;
+  model: string | null;
+  updatedAt: string;
+}

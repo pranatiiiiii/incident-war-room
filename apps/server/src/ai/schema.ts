@@ -63,6 +63,8 @@ export interface GroundedDraft {
   wentWell: GroundedClaim[];
   wentWrong: GroundedClaim[];
   actionItems: GroundedActionItem[];
+  /** Snapshot of every cited evidence item, so the UI can show what a citation says. */
+  sources: Record<string, { source: string; at: string | null; author: string | null; kind?: string; text: string }>;
 }
 
 export interface DraftStats {

@@ -33,7 +33,14 @@ const clip = (text: string) => {
   return flat.length > MAX_ITEM_CHARS ? `${flat.slice(0, MAX_ITEM_CHARS)}…` : flat;
 };
 
-const minutes = (from: Date, to: Date) => Math.max(0, Math.round((to.getTime() - from.getTime()) / 60000));
+/** "less than a minute", "1 minute", "42 minutes", "2 h 5 min" */
+export function formatDuration(from: Date, to: Date) {
+  const mins = Math.max(0, Math.round((to.getTime() - from.getTime()) / 60000));
+  if (mins < 1) return 'less than a minute';
+  if (mins === 1) return '1 minute';
+  if (mins < 60) return `${mins} minutes`;
+  return `${Math.floor(mins / 60)} h ${mins % 60} min`;
+}
 
 export async function buildEvidence(db: Db, incidentId: string, notesText: string): Promise<Evidence> {
   const [incident] = await db.select().from(incidents).where(eq(incidents.id, incidentId));
@@ -78,15 +85,18 @@ export async function buildEvidence(db: Db, incidentId: string, notesText: strin
       `Incident INC-${incident.ref} "${incident.title}". Severity ${incident.severity.toUpperCase()}. ` +
         `Status ${incident.status}. Started ${incident.startedAt.toISOString()}` +
         (incident.resolvedAt
-          ? `, resolved ${incident.resolvedAt.toISOString()} (${minutes(incident.startedAt, end)} minutes).`
-          : `, still open after ${minutes(incident.startedAt, end)} minutes.`) +
+          ? `, resolved ${incident.resolvedAt.toISOString()} (lasted ${formatDuration(incident.startedAt, end)}).`
+          : `, still open after ${formatDuration(incident.startedAt, end)}.`) +
         (incident.summary ? ` Summary: ${incident.summary}` : ''),
     ),
   });
 
-  events.reverse().forEach(({ e, author }, i) =>
-    items.push({ id: `E${i + 1}`, source: 'event', at: e.occurredAt, author, kind: e.kind, text: clip(e.body) }),
-  );
+  events.reverse().forEach(({ e, author }, i) => {
+    // A pinned chat message was said by its original author, not by whoever pinned it
+    const original = e.kind === 'chat_pinned' ? (e.data as { originalAuthor?: { name?: string } | null }).originalAuthor?.name : undefined;
+    const text = original && author && original !== author ? `${e.body} (pinned by ${author})` : e.body;
+    items.push({ id: `E${i + 1}`, source: 'event', at: e.occurredAt, author: original ?? author, kind: e.kind, text: clip(text) });
+  });
   chat.reverse().forEach(({ m, author }, i) =>
     items.push({ id: `C${i + 1}`, source: 'chat', at: m.createdAt, author, text: clip(m.body) }),
   );

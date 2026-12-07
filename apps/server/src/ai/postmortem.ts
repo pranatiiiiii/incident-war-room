@@ -48,8 +48,7 @@ export function ground(raw: RawDraft, evidence: Evidence): { draft: GroundedDraf
       owner: (a.owner && members.get(a.owner.trim().toLowerCase())) ?? null,
     }));
 
-  return {
-    draft: {
+  const draftBody = {
       title: raw.title.trim(),
       summary: claims(raw.summary),
       impact: claims(raw.impact),
@@ -59,9 +58,18 @@ export function ground(raw: RawDraft, evidence: Evidence): { draft: GroundedDraf
       wentWell: claims(raw.wentWell),
       wentWrong: claims(raw.wentWrong),
       actionItems,
-    },
-    stats,
   };
+  const cited = new Set(
+    [draftBody.summary, draftBody.impact, draftBody.timeline, draftBody.rootCause, draftBody.resolution, draftBody.wentWell, draftBody.wentWrong, draftBody.actionItems]
+      .flat()
+      .flatMap((c) => c.cites),
+  );
+  const sources: GroundedDraft['sources'] = {};
+  for (const id of cited) {
+    const it = evidence.byId.get(id)!;
+    sources[id] = { source: it.source, at: it.at?.toISOString() ?? null, author: it.author, kind: it.kind, text: it.text };
+  }
+  return { draft: { ...draftBody, sources }, stats };
 }
 
 /** Run the model, validate its output shape, and ground it. One retry on malformed output. */
