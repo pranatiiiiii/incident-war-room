@@ -1,8 +1,9 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
 import type { Db } from '../db/index.js';
 import { incidentDocs, tasks, timelineEvents, users } from '../db/schema.js';
 import type { Broadcaster } from './broadcaster.js';
+import { LocalCluster, type Cluster, type DocMessage } from './cluster.js';
 
 /**
  * Document layout (shared with the web client):
@@ -64,7 +65,33 @@ export class DocStore {
     private broadcaster: Broadcaster,
     private persistDelayMs = PERSIST_DELAY_MS,
     private persistMaxWaitMs = PERSIST_MAX_WAIT_MS,
-  ) {}
+    private cluster: Cluster = new LocalCluster(),
+  ) {
+    cluster.onMessage((m) => {
+      this.onClusterMessage(m).catch((err) => console.error('cluster message failed', err));
+    });
+  }
+
+  /** Edits and state from other API instances. */
+  private async onClusterMessage(m: DocMessage) {
+    const pending = this.entries.get(m.incidentId);
+    if (!pending) return; // we don't hold this doc; it will load from Postgres when needed
+    const entry = await pending;
+    if (m.type === 'request') {
+      // A peer just loaded this doc: send everything we have, including unsaved edits
+      await this.cluster.publish({ type: 'state', incidentId: m.incidentId, update: Y.encodeStateAsUpdate(entry.doc) });
+      return;
+    }
+    const before = Y.encodeStateVector(entry.doc);
+    // Apply with the author's id as origin so checklist events stay attributed
+    Y.applyUpdate(entry.doc, m.update, m.type === 'update' ? m.userId : 'peer');
+    const diff = Y.encodeStateAsUpdate(entry.doc, before);
+    if (diff.byteLength <= 2) return;
+    // Regular updates already reached clients via the Socket.io adapter; a state
+    // reply may hold edits our clients never saw, so forward the new part.
+    if (m.type === 'state') this.broadcaster.toIncident(m.incidentId, 'doc:update', m.incidentId, diff);
+    this.markDirty(m.incidentId, entry);
+  }
 
   /** Load (once) and return the live doc for an incident. */
   get(incidentId: string): Promise<Entry> {
@@ -120,6 +147,8 @@ export class DocStore {
         }
       }
     });
+    // Other instances may hold edits they haven't saved yet; ask for them.
+    void this.cluster.publish({ type: 'request', incidentId }).catch(() => {});
     return entry;
   }
 
@@ -128,6 +157,7 @@ export class DocStore {
     const entry = await this.get(incidentId);
     Y.applyUpdate(entry.doc, update, userId);
     this.markDirty(incidentId, entry);
+    await this.cluster.publish({ type: 'update', incidentId, userId, update });
   }
 
   /**
@@ -142,6 +172,7 @@ export class DocStore {
     if (update.byteLength > 2) {
       this.broadcaster.toIncident(incidentId, 'doc:update', incidentId, update);
       this.markDirty(incidentId, entry);
+      await this.cluster.publish({ type: 'update', incidentId, userId, update });
     }
   }
 
@@ -167,8 +198,6 @@ export class DocStore {
     entry.dirty = false;
     entry.dirtySince = null;
 
-    const state = Y.encodeStateAsUpdate(entry.doc);
-    const next = projectTasks(entry.doc);
     const addedBy = new Map(entry.addedBy);
     const doneBy = new Map(entry.doneBy);
     const touchedBy = new Map(entry.touchedBy);
@@ -177,6 +206,22 @@ export class DocStore {
     entry.touchedBy.clear();
 
     const newEvents = await this.db.transaction(async (tx) => {
+      // Serialise saves of this incident across every API instance. Without this,
+      // two instances could interleave and log the same checklist change twice.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${incidentId}))`);
+
+      // Merge whatever is stored (possibly saved by another instance) before writing,
+      // so a save can never overwrite edits it hadn't seen.
+      const [stored] = await tx.select().from(incidentDocs).where(eq(incidentDocs.incidentId, incidentId));
+      if (stored) {
+        const before = Y.encodeStateVector(entry.doc);
+        Y.applyUpdate(entry.doc, stored.state, 'db');
+        const diff = Y.encodeStateAsUpdate(entry.doc, before);
+        if (diff.byteLength > 2) this.broadcaster.toIncident(incidentId, 'doc:update', incidentId, diff);
+      }
+      const state = Y.encodeStateAsUpdate(entry.doc);
+      const next = projectTasks(entry.doc);
+
       await tx
         .insert(incidentDocs)
         .values({ incidentId, state })

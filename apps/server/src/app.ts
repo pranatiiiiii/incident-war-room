@@ -4,7 +4,9 @@ import helmet from 'helmet';
 import type { Db } from './db/index.js';
 import type { DraftModel } from './ai/models.js';
 import type { Broadcaster } from './realtime/broadcaster.js';
+import type { Cluster } from './realtime/cluster.js';
 import type { DocStore } from './realtime/docs.js';
+import { sql } from 'drizzle-orm';
 import { postmortemsRouter } from './routes/postmortems.js';
 import { errorHandler } from './lib/http.js';
 import { requireAuth } from './middleware/auth.js';
@@ -22,15 +24,24 @@ export interface AppDeps {
   /** Needed for postmortems, which read notes from and write into the shared doc. */
   docs?: DocStore;
   draftModel?: DraftModel;
+  cluster?: Cluster;
 }
 
-export function createApp({ db, jwtSecret, webOrigin, broadcaster, docs, draftModel }: AppDeps) {
+export function createApp({ db, jwtSecret, webOrigin, broadcaster, docs, draftModel, cluster }: AppDeps) {
   const app = express();
   app.use(helmet());
   app.use(cors({ origin: webOrigin ?? true }));
   app.use(express.json({ limit: '100kb' }));
 
-  app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  // Used by load balancers and the container healthcheck: 503 if a dependency is down
+  app.get('/api/health', async (_req, res) => {
+    const [database, redis] = await Promise.all([
+      db.execute(sql`select 1`).then(() => true, () => false),
+      cluster ? cluster.ping() : Promise.resolve(true),
+    ]);
+    const ok = database && redis;
+    res.status(ok ? 200 : 503).json({ ok, database, redis, instance: process.env.INSTANCE_NAME ?? cluster?.nodeId.slice(0, 8) });
+  });
   app.use('/api/auth', authRouter(db, jwtSecret));
   app.use('/api/public', publicRouter(db));
 
@@ -39,7 +50,7 @@ export function createApp({ db, jwtSecret, webOrigin, broadcaster, docs, draftMo
   app.use('/api', authed, incidentsRouter(db, broadcaster));
   app.use('/api', authed, chatRouter(db, broadcaster));
   app.use('/api', authed, statusRouter(db, broadcaster));
-  if (docs && draftModel) app.use('/api', authed, postmortemsRouter(db, docs, draftModel, broadcaster));
+  if (docs && draftModel) app.use('/api', authed, postmortemsRouter(db, docs, draftModel, broadcaster, cluster));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
   app.use(errorHandler);

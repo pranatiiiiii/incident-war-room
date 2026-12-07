@@ -9,6 +9,8 @@ import { postmortems, timelineEvents } from '../db/schema.js';
 import { loadIncidentForUser } from '../lib/access.js';
 import { asyncHandler, HttpError, parse } from '../lib/http.js';
 import { noopBroadcaster, type Broadcaster } from '../realtime/broadcaster.js';
+import type { Cluster } from '../realtime/cluster.js';
+import { LocalCluster } from '../realtime/cluster.js';
 import type { DocStore } from '../realtime/docs.js';
 
 const generateSchema = z.object({ replace: z.boolean().default(false) });
@@ -16,10 +18,16 @@ const generateSchema = z.object({ replace: z.boolean().default(false) });
 /** Text key in the incident's Yjs doc holding the team-edited postmortem. */
 export const POSTMORTEM_TEXT = 'postmortem';
 
-export function postmortemsRouter(db: Db, docs: DocStore, model: DraftModel, broadcaster: Broadcaster = noopBroadcaster) {
+const LOCK_TTL_MS = 3 * 60 * 1000;
+
+export function postmortemsRouter(
+  db: Db,
+  docs: DocStore,
+  model: DraftModel,
+  broadcaster: Broadcaster = noopBroadcaster,
+  cluster: Cluster = new LocalCluster(),
+) {
   const router = Router();
-  // One generation at a time per incident; model calls are slow and cost money.
-  const inFlight = new Set<string>();
 
   router.get(
     '/incidents/:id/postmortem',
@@ -41,9 +49,10 @@ export function postmortemsRouter(db: Db, docs: DocStore, model: DraftModel, bro
       if (!replace && doc.getText(POSTMORTEM_TEXT).length > 0) {
         throw new HttpError(409, 'A postmortem draft already exists. Generate again with replace to overwrite it.');
       }
-      if (inFlight.has(incident.id)) throw new HttpError(409, 'A draft is already being generated for this incident');
-
-      inFlight.add(incident.id);
+      // One generation at a time per incident, across all API instances:
+      // model calls are slow and cost money.
+      const release = await cluster.acquireLock(`postmortem:${incident.id}`, LOCK_TTL_MS);
+      if (!release) throw new HttpError(409, 'A draft is already being generated for this incident');
       try {
         const evidence = await buildEvidence(db, incident.id, doc.getText('notes').toString());
         let result;
@@ -94,7 +103,7 @@ export function postmortemsRouter(db: Db, docs: DocStore, model: DraftModel, bro
         broadcaster.toIncident(incident.id, 'postmortem:updated', postmortem);
         res.status(201).json({ postmortem });
       } finally {
-        inFlight.delete(incident.id);
+        await release();
       }
     }),
   );

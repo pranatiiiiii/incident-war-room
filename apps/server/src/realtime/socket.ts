@@ -1,12 +1,11 @@
 import type { Server as HttpServer } from 'node:http';
 import jwt from 'jsonwebtoken';
-import { Server, type Socket } from 'socket.io';
+import { Server, type ServerOptions, type Socket } from 'socket.io';
 import { z } from 'zod';
 import type { Db } from '../db/index.js';
 import { loadIncidentForUser } from '../lib/access.js';
 import type { AuthUser } from '../middleware/auth.js';
-import { roomFor, type Broadcaster, type ServerToClientEvents } from './broadcaster.js';
-import { PresenceTracker } from './presence.js';
+import { roomFor, type Broadcaster, type PresenceUser, type ServerToClientEvents } from './broadcaster.js';
 
 export type Ack = (res: { ok: true; data?: unknown } | { ok: false; error: string }) => void;
 
@@ -33,13 +32,14 @@ const uuid = z.string().uuid();
 
 export function attachRealtime(
   httpServer: HttpServer,
-  { db, jwtSecret, webOrigin }: { db: Db; jwtSecret: string; webOrigin?: string },
+  { db, jwtSecret, webOrigin, adapter }: { db: Db; jwtSecret: string; webOrigin?: string; adapter?: ServerOptions['adapter'] },
 ) {
   const io: WarRoomServer = new Server(httpServer, {
     path: '/api/socket.io',
     cors: { origin: webOrigin ?? true },
+    // With the Redis adapter, rooms and broadcasts span every API instance
+    ...(adapter ? { adapter } : {}),
   });
-  const presence = new PresenceTracker();
   const handlers: SocketHandler[] = [];
 
   // Authenticate the handshake with the same JWT the REST API uses.
@@ -56,13 +56,30 @@ export function attachRealtime(
     }
   });
 
-  const broadcastPresence = (incidentId: string) =>
-    io.to(roomFor(incidentId)).emit('presence:update', { incidentId, users: presence.list(incidentId) });
+  /**
+   * Presence is derived from who is actually connected to the room, on every
+   * instance (fetchSockets goes through the adapter). There is no separate
+   * counter to drift, and a crashed instance can't leave ghosts behind.
+   */
+  const listPresence = async (incidentId: string): Promise<PresenceUser[]> => {
+    const sockets = await io.in(roomFor(incidentId)).fetchSockets();
+    const users = new Map<string, PresenceUser>();
+    for (const s of sockets) if (s.data.user) users.set(s.data.user.id, { id: s.data.user.id, name: s.data.user.name });
+    return [...users.values()].sort((a, b) => a.name.localeCompare(b.name));
+  };
+
+  const broadcastPresence = async (incidentId: string) => {
+    try {
+      io.to(roomFor(incidentId)).emit('presence:update', { incidentId, users: await listPresence(incidentId) });
+    } catch (err) {
+      console.error('presence update failed', err);
+    }
+  };
 
   const leave = (socket: WarRoomSocket, incidentId: string) => {
     if (!socket.data.rooms.delete(incidentId)) return;
     socket.leave(roomFor(incidentId));
-    if (presence.leave(incidentId, socket.data.user.id, socket.id)) broadcastPresence(incidentId);
+    void broadcastPresence(incidentId);
   };
 
   io.on('connection', (socket) => {
@@ -79,15 +96,19 @@ export function attachRealtime(
       }
       socket.data.rooms.add(incidentId);
       await socket.join(roomFor(incidentId));
-      presence.join(incidentId, { id: user.id, name: user.name }, socket.id);
-      broadcastPresence(incidentId);
-      reply({ ok: true, data: { users: presence.list(incidentId) } });
+      const users = await listPresence(incidentId);
+      io.to(roomFor(incidentId)).emit('presence:update', { incidentId, users });
+      reply({ ok: true, data: { users } });
     });
 
     socket.on('incident:leave', (incidentId) => leave(socket, incidentId));
 
     socket.on('disconnect', () => {
-      for (const incidentId of [...socket.data.rooms]) leave(socket, incidentId);
+      // Socket.io has already removed this socket from its rooms here
+      for (const incidentId of [...socket.data.rooms]) {
+        socket.data.rooms.delete(incidentId);
+        void broadcastPresence(incidentId);
+      }
     });
 
     const ctx = { joined: (incidentId: string) => socket.data.rooms.has(incidentId) };
@@ -100,5 +121,5 @@ export function attachRealtime(
     },
   };
 
-  return { io, broadcaster, presence, addHandler: (h: SocketHandler) => handlers.push(h) };
+  return { io, broadcaster, presence: { list: listPresence }, addHandler: (h: SocketHandler) => handlers.push(h) };
 }

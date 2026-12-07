@@ -95,7 +95,7 @@ describe('realtime', () => {
     await join(sb2, incidentId);
     sb2.disconnect();
     await new Promise((r) => setTimeout(r, 100));
-    expect(server.presence.list(incidentId).map((u) => u.name)).toEqual(['Asha', 'Bilal']);
+    expect((await server.presence.list(incidentId)).map((u) => u.name)).toEqual(['Asha', 'Bilal']);
 
     const afterLeave = next(sa, 'presence:update');
     sb.disconnect();
