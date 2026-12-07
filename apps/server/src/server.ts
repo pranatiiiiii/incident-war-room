@@ -15,6 +15,7 @@ export function createWarRoomServer(deps: {
   db: Db;
   jwtSecret: string;
   webOrigin?: string;
+  staticDir?: string;
   persistDelayMs?: number;
   draftModel?: DraftModel;
   /** Set both when running several instances (see createRedisInfra). */

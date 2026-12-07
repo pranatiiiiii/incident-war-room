@@ -23,6 +23,7 @@ const { httpServer, docs, io, cluster } = createWarRoomServer({
   db,
   jwtSecret: required('JWT_SECRET'),
   webOrigin: process.env.WEB_ORIGIN,
+  staticDir: process.env.STATIC_DIR,
   adapter: redis?.adapter,
   cluster: redis?.cluster,
 });
