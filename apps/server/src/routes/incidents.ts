@@ -5,6 +5,7 @@ import type { Db } from '../db/index.js';
 import { incidents, tasks, timelineEvents, users } from '../db/schema.js';
 import { loadIncidentForUser, requireMembership } from '../lib/access.js';
 import { asyncHandler, HttpError, parse } from '../lib/http.js';
+import { resolvedAtFor, statusChangeEvent } from '../lib/status.js';
 import { noopBroadcaster, type Broadcaster } from '../realtime/broadcaster.js';
 
 const severityEnum = z.enum(['sev1', 'sev2', 'sev3', 'sev4']);
@@ -126,14 +127,8 @@ export function incidentsRouter(db: Db, broadcaster: Broadcaster = noopBroadcast
       const events: (typeof timelineEvents.$inferInsert)[] = [];
       const base = { incidentId: current.id, authorId: userId };
 
-      if (input.status && input.status !== current.status) {
-        events.push({
-          ...base,
-          kind: 'status_changed',
-          body: `Status changed from ${current.status} to ${input.status}`,
-          data: { from: current.status, to: input.status },
-        });
-      }
+      const statusEvent = statusChangeEvent(current, input.status, base);
+      if (statusEvent) events.push(statusEvent);
       if (input.severity && input.severity !== current.severity) {
         events.push({
           ...base,
@@ -151,12 +146,7 @@ export function incidentsRouter(db: Db, broadcaster: Broadcaster = noopBroadcast
         });
       }
 
-      const resolvedAt =
-        input.status === undefined
-          ? current.resolvedAt
-          : input.status === 'resolved'
-            ? (current.resolvedAt ?? new Date())
-            : null;
+      const resolvedAt = resolvedAtFor(current, input.status);
 
       const { incident, inserted } = await db.transaction(async (tx) => {
         const [updated] = await tx

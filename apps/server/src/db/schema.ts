@@ -33,6 +33,9 @@ export const eventKind = pgEnum('event_kind', [
   'task_added',
   'task_completed',
   'chat_pinned',
+  'published',
+  'unpublished',
+  'public_update',
   'postmortem_generated',
 ]);
 export const postmortemStatus = pgEnum('postmortem_status', ['draft', 'published']);
@@ -88,6 +91,10 @@ export const incidents = pgTable(
       .references(() => users.id),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    // Shown on the team's public status page when true
+    isPublic: boolean('is_public').notNull().default(false),
+    // Customer-facing title; internal titles often name systems customers don't know
+    publicTitle: varchar('public_title', { length: 200 }),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -149,6 +156,22 @@ export const chatMessages = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('chat_incident_seq_idx').on(t.incidentId, t.seq)],
+);
+
+/** Customer-facing updates for the public status page, separate from the internal timeline. */
+export const statusUpdates = pgTable(
+  'status_updates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    incidentId: uuid('incident_id')
+      .notNull()
+      .references(() => incidents.id, { onDelete: 'cascade' }),
+    status: incidentStatus('status').notNull(),
+    message: text('message').notNull(),
+    authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('status_updates_incident_idx').on(t.incidentId, t.createdAt)],
 );
 
 const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
