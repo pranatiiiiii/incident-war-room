@@ -198,8 +198,14 @@ export const postmortems = pgTable('postmortems', {
     .notNull()
     .unique()
     .references(() => incidents.id, { onDelete: 'cascade' }),
+  // Markdown as first generated; the live, team-edited copy is in the incident's Yjs doc
   content: text('content').notNull(),
   status: postmortemStatus('status').notNull().default('draft'),
+  // Structured draft with per-statement citations, used for the "with sources" view
+  draft: jsonb('draft').$type<import('../ai/schema.js').GroundedDraft>(),
+  stats: jsonb('stats').$type<import('../ai/schema.js').DraftStats>(),
+  model: varchar('model', { length: 100 }),
+  generatedBy: uuid('generated_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

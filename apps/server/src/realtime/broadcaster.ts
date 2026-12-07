@@ -9,6 +9,7 @@ export interface ServerToClientEvents {
   'presence:update': (payload: { incidentId: string; users: PresenceUser[] }) => void;
   'chat:message': (message: unknown) => void;
   'status:update': (update: unknown) => void;
+  'postmortem:updated': (postmortem: unknown) => void;
   'doc:update': (incidentId: string, update: Uint8Array) => void;
 }
 

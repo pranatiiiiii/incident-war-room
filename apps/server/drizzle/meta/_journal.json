@@ -43,6 +43,13 @@
       "when": 1796617983514,
       "tag": "0005_public_status",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796621330659,
+      "tag": "0006_postmortem_draft",
+      "breakpoints": true
     }
   ]
 }

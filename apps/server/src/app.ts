@@ -2,7 +2,10 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import type { Db } from './db/index.js';
+import type { DraftModel } from './ai/models.js';
 import type { Broadcaster } from './realtime/broadcaster.js';
+import type { DocStore } from './realtime/docs.js';
+import { postmortemsRouter } from './routes/postmortems.js';
 import { errorHandler } from './lib/http.js';
 import { requireAuth } from './middleware/auth.js';
 import { authRouter } from './routes/auth.js';
@@ -16,9 +19,12 @@ export interface AppDeps {
   jwtSecret: string;
   webOrigin?: string;
   broadcaster?: Broadcaster;
+  /** Needed for postmortems, which read notes from and write into the shared doc. */
+  docs?: DocStore;
+  draftModel?: DraftModel;
 }
 
-export function createApp({ db, jwtSecret, webOrigin, broadcaster }: AppDeps) {
+export function createApp({ db, jwtSecret, webOrigin, broadcaster, docs, draftModel }: AppDeps) {
   const app = express();
   app.use(helmet());
   app.use(cors({ origin: webOrigin ?? true }));
@@ -33,6 +39,7 @@ export function createApp({ db, jwtSecret, webOrigin, broadcaster }: AppDeps) {
   app.use('/api', authed, incidentsRouter(db, broadcaster));
   app.use('/api', authed, chatRouter(db, broadcaster));
   app.use('/api', authed, statusRouter(db, broadcaster));
+  if (docs && draftModel) app.use('/api', authed, postmortemsRouter(db, docs, draftModel, broadcaster));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
   app.use(errorHandler);

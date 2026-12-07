@@ -127,6 +127,25 @@ export class DocStore {
   async applyUpdate(incidentId: string, update: Uint8Array, userId: string) {
     const entry = await this.get(incidentId);
     Y.applyUpdate(entry.doc, update, userId);
+    this.markDirty(incidentId, entry);
+  }
+
+  /**
+   * Change the doc from the server (e.g. inserting a generated postmortem) on behalf
+   * of a user, and push the change to everyone in the room like any other edit.
+   */
+  async serverEdit(incidentId: string, userId: string, edit: (doc: Y.Doc) => void) {
+    const entry = await this.get(incidentId);
+    const before = Y.encodeStateVector(entry.doc);
+    entry.doc.transact(() => edit(entry.doc), userId);
+    const update = Y.encodeStateAsUpdate(entry.doc, before);
+    if (update.byteLength > 2) {
+      this.broadcaster.toIncident(incidentId, 'doc:update', incidentId, update);
+      this.markDirty(incidentId, entry);
+    }
+  }
+
+  private markDirty(incidentId: string, entry: Entry) {
     entry.dirty = true;
     const now = Date.now();
     entry.dirtySince ??= now;
