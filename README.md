@@ -75,6 +75,8 @@ npm run db:migrate
 npm run dev                 # API on :4000, web on :5173
 ```
 
+If PostgreSQL or Redis is already installed on your machine, port 5432 or 6379 will be taken. Set `POSTGRES_PORT=5433` (or `REDIS_PORT`) in `.env` and use the same port in `DATABASE_URL` / `TEST_DATABASE_URL` / `REDIS_URL`.
+
 AI postmortem drafts are optional: set `ANTHROPIC_API_KEY` (and optionally `AI_MODEL`) in `.env`. Without a key, drafts are assembled from the incident record, so the feature still works for demos.
 
 ### Production-like stack (two instances behind nginx)
